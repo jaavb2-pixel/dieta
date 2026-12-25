@@ -636,12 +636,32 @@ function setFilter(ym, btn) {
 
 // ── DATA ────────────────────────────────────────────────────────────────────
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const n = new Date();
+  const m = String(n.getMonth() + 1).padStart(2, '0');
+  const d = String(n.getDate()).padStart(2, '0');
+  return `${n.getFullYear()}-${m}-${d}`;
+}
+
+// Hi ha registres de més d'un any?
+let _yearsCache = { n: -1, v: false };
+function multiYear() {
+  if (_yearsCache.n !== records.length) {
+    const anys = new Set(records.filter(r => r.data).map(r => r.data.slice(0, 4)));
+    _yearsCache = { n: records.length, v: anys.size > 1 };
+  }
+  return _yearsCache.v;
+}
+
+// Etiqueta d'un mes "YYYY-MM": amb l'any només si hi ha més d'un any
+function monthLabel(ym) {
+  const [y, m] = ym.split('-');
+  const nom = MONTH_NAMES[parseInt(m) - 1];
+  return multiYear() ? `${nom} ${y}` : nom;
 }
 
 function formatDate(d) {
   const [y, m, day] = d.split('-');
-  return `${day}/${m}`;
+  return multiYear() ? `${day}/${m}/${y.slice(2)}` : `${day}/${m}`;
 }
 
 function calcEvol(data, pes) {
@@ -757,8 +777,7 @@ function buildFilterBar() {
   const bar = document.getElementById('filter-bar');
   bar.innerHTML = `<button class="filter-btn active" onclick="setFilter('all',this)">Tot</button>` +
     months.map(ym => {
-      const [y, m] = ym.split('-');
-      const label = MONTH_NAMES[parseInt(m)-1];
+      const label = monthLabel(ym);
       return `<button class="filter-btn" onclick="setFilter('${ym}',this)">${label}</button>`;
     }).join('');
   selectedHistorialMonths = new Set(['all']);
@@ -773,8 +792,7 @@ function buildChartMonthOptions() {
   bar.innerHTML =
     `<button class="filter-btn active" onclick="toggleChartMonth('all',this)">Tot</button>` +
     months.map(ym => {
-      const [y, m] = ym.split('-');
-      const label = MONTH_NAMES[parseInt(m)-1];
+      const label = monthLabel(ym);
       return `<button class="filter-btn" onclick="toggleChartMonth('${ym}',this)">${label}</button>`;
     }).join('');
   selectedChartMonths = new Set(['all']);
