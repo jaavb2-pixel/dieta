@@ -289,6 +289,10 @@
     font-family: monospace;
   }
   .config-section input:focus { border-color: var(--text); }
+  .config-section select {
+    width: 100%; background: var(--bg); border: 0.5px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--text); outline: none;
+  }
 
   @media (max-width: 480px) {
     .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -331,12 +335,12 @@
         </div>
         <div class="form-group">
           <label>Pes (kg)</label>
-          <input type="number" id="inp-pes" step="0.1" min="40" max="200" placeholder="86.5">
+          <input type="number" oninput="renderPla()" id="inp-pes" step="0.1" min="40" max="200" placeholder="86.5">
         </div>
       </div>
       <div class="form-group" style="margin-bottom:12px;">
         <label>Passos</label>
-        <input type="number" id="inp-passos" placeholder="8000" min="0" max="100000">
+        <input type="number" oninput="renderPla()" id="inp-passos" placeholder="8000" min="0" max="100000">
       </div>
       <div class="form-group" style="margin-bottom:6px;">
         <label>Nutrició del dia (opcional)</label>
@@ -452,6 +456,19 @@
         <div><p style="margin-bottom:4px">Carbohidrats (g)</p><input type="number" id="pla-carbs" oninput="savePlaConfig()"></div>
         <div><p style="margin-bottom:4px">Greixos (g)</p><input type="number" id="pla-greix" oninput="savePlaConfig()"></div>
       </div>
+    </div>
+    <div class="config-section">
+      <h3>Dades personals (balanç del dia)</h3>
+      <p>Per estimar el que crems. Es guarden només en aquest navegador.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+        <div><p style="margin-bottom:4px">Sexe</p>
+          <select id="perfil-sexe" onchange="savePerfilConfig()"><option value="H">Home</option><option value="D">Dona</option></select></div>
+        <div><p style="margin-bottom:4px">Edat</p><input type="number" id="perfil-edat" oninput="savePerfilConfig()"></div>
+        <div><p style="margin-bottom:4px">Alçada (cm)</p><input type="number" id="perfil-alcada" oninput="savePerfilConfig()"></div>
+        <div><p style="margin-bottom:4px">Factor d'activitat</p><input type="number" step="0.05" id="perfil-act" oninput="savePerfilConfig()"></div>
+        <div><p style="margin-bottom:4px">kcal per 1.000 passos</p><input type="number" id="perfil-kpp" oninput="savePerfilConfig()"></div>
+      </div>
+      <p style="margin-top:10px;font-size:12px">Factor 1,2 = vida sedentària lleugera. Els passos se sumen a banda.</p>
     </div>
     <div class="config-section">
       <h3>Com configurar-ho</h3>
@@ -734,6 +751,39 @@ function savePlaConfig() {
   renderPla();
 }
 
+// ── BALANÇ DEL DIA ─────────────────────────────────────────────────────────
+const PERFIL_DEFAULT = { sexe: 'H', edat: 54, alcada: 179, act: 1.2, kpp: 42 };
+
+function getPerfil() {
+  try {
+    const g = JSON.parse(localStorage.getItem('dieta_perfil'));
+    if (g) return { ...PERFIL_DEFAULT, ...g };
+  } catch (e) {}
+  return { ...PERFIL_DEFAULT };
+}
+
+function savePerfilConfig() {
+  const num = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  const perfil = {
+    sexe: document.getElementById('perfil-sexe').value === 'D' ? 'D' : 'H',
+    edat: num('perfil-edat', PERFIL_DEFAULT.edat),
+    alcada: num('perfil-alcada', PERFIL_DEFAULT.alcada),
+    act: num('perfil-act', PERFIL_DEFAULT.act),
+    kpp: num('perfil-kpp', PERFIL_DEFAULT.kpp)
+  };
+  try { localStorage.setItem('dieta_perfil', JSON.stringify(perfil)); } catch (e) {}
+  renderPla();
+}
+
+// Despesa estimada: basal (Mifflin-St Jeor) × activitat + passos
+function calcDespesa(pes, passos) {
+  const p = getPerfil();
+  const basal = 10 * pes + 6.25 * p.alcada - 5 * p.edat + (p.sexe === 'D' ? -161 : 5);
+  const base = basal * p.act;
+  const pass = passos != null ? (passos / 1000) * p.kpp : 0;
+  return { basal, base, pass, total: base + pass };
+}
+
 function renderPla() {
   const box = document.getElementById('pla-table');
   if (!box) return;
@@ -773,6 +823,25 @@ function renderPla() {
       <span style="text-align:right;font-size:14px;font-weight:500">${diaTxt}</span>
       <span style="text-align:right;font-size:14px;font-weight:500;color:${color}">${dif}</span></div>`;
   });
+  // Balanç del dia: menjat − cremat
+  const pesDia = numOrNull('inp-pes');
+  const passosDia = numOrNull('inp-passos');
+  const kcalDia = numOrNull('inp-kcal');
+  if (pesDia != null) {
+    const d = calcDespesa(pesDia, passosDia);
+    const bal = kcalDia != null ? Math.round(kcalDia - d.total) : null;
+    const balColor = bal == null ? 'var(--muted)' : bal > 0 ? 'var(--red)' : bal < 0 ? 'var(--green)' : 'var(--muted)';
+    const balTxt = bal == null ? '—' : (bal > 0 ? '+' : '') + bal.toLocaleString('ca');
+    html += `<div style="margin-top:16px">
+      <div style="${cap};margin-bottom:8px">Balanç del dia</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
+        <div><div style="font-size:18px;font-weight:500">${kcalDia != null ? fmt(kcalDia) : '—'}</div><div style="font-size:11px;color:var(--muted)">menjat kcal</div></div>
+        <div><div style="font-size:18px;font-weight:500">${fmt(d.total)}</div><div style="font-size:11px;color:var(--muted)">cremat (est.)</div></div>
+        <div><div style="font-size:18px;font-weight:500;color:${balColor}">${balTxt}</div><div style="font-size:11px;color:var(--muted)">balanç kcal</div></div>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin-top:8px">Cremat = basal ${fmt(d.basal)} × ${String(getPerfil().act).replace('.', ',')} = ${fmt(d.base)}${passosDia != null ? ` + passos ${fmt(d.pass)}` : ' (sense passos)'}. Negatiu: has cremat més del que has menjat. Estimació amb ±15-20 % d'error.</p>
+    </div>`;
+  }
   html += `<p style="font-size:12px;color:var(--muted);margin-top:10px">${algunaDada
     ? 'Diferència = dia − pla. Positiu: per damunt del pla; negatiu: per sota.'
     : 'Apunta la nutrició del dia per veure la diferència amb el pla.'}</p>`;
@@ -1183,6 +1252,12 @@ async function init() {
 
   const pla = getPla();
   ['kcal', 'prot', 'carbs', 'greix'].forEach(k => { document.getElementById('pla-' + k).value = pla[k]; });
+  const perfil = getPerfil();
+  document.getElementById('perfil-sexe').value = perfil.sexe;
+  document.getElementById('perfil-edat').value = perfil.edat;
+  document.getElementById('perfil-alcada').value = perfil.alcada;
+  document.getElementById('perfil-act').value = perfil.act;
+  document.getElementById('perfil-kpp').value = perfil.kpp;
   await loadData();
   fillForm(document.getElementById('inp-data').value);
   renderStats();
