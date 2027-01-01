@@ -327,7 +327,7 @@
       <div class="form-row">
         <div class="form-group">
           <label>Data</label>
-          <input type="date" id="inp-data">
+          <input type="date" id="inp-data" onchange="fillForm(this.value)">
         </div>
         <div class="form-group">
           <label>Pes (kg)</label>
@@ -337,6 +337,25 @@
       <div class="form-group" style="margin-bottom:12px;">
         <label>Passos</label>
         <input type="number" id="inp-passos" placeholder="8000" min="0" max="100000">
+      </div>
+      <div class="form-group" style="margin-bottom:6px;">
+        <label>Nutrició del dia (opcional)</label>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <input type="number" id="inp-kcal" placeholder="Calories (kcal)" min="0" max="10000" step="1">
+        </div>
+        <div class="form-group">
+          <input type="number" id="inp-prot" placeholder="Proteïnes (g)" min="0" max="1000" step="1">
+        </div>
+      </div>
+      <div class="form-row" style="margin-bottom:16px;">
+        <div class="form-group">
+          <input type="number" id="inp-carbs" placeholder="Carbohidrats (g)" min="0" max="2000" step="1">
+        </div>
+        <div class="form-group">
+          <input type="number" id="inp-greix" placeholder="Greixos (g)" min="0" max="1000" step="1">
+        </div>
       </div>
       <div class="form-group" style="margin-bottom:16px;">
         <label>Dieta feta?</label>
@@ -671,18 +690,43 @@ function calcEvol(data, pes) {
   return Math.round((pes - prev.pes) * 10) / 10;
 }
 
+// ── FORMULARI ──────────────────────────────────────────────────────────────
+function numOrNull(id) {
+  const v = parseFloat(document.getElementById(id).value);
+  return isNaN(v) ? null : v;
+}
+
+// Omple el formulari amb el registre d'una data (si n'hi ha), o el buida
+function fillForm(dataVal) {
+  const r = records.find(x => x.data === dataVal);
+  const set = (id, v) => { document.getElementById(id).value = v != null ? v : ''; };
+  set('inp-pes', r ? r.pes : null);
+  set('inp-passos', r ? r.passos : null);
+  set('inp-kcal', r ? r.kcal : null);
+  set('inp-prot', r ? r.prot : null);
+  set('inp-carbs', r ? r.carbs : null);
+  set('inp-greix', r ? r.greix : null);
+  setDieta(r && r.dieta ? r.dieta : 'SÍ');
+}
+
 // ── DESAR ──────────────────────────────────────────────────────────────────
 async function saveEntry() {
   const dataVal = document.getElementById('inp-data').value;
   const pesVal = parseFloat(document.getElementById('inp-pes').value);
   const passosVal = parseInt(document.getElementById('inp-passos').value) || null;
+  const nutri = {
+    kcal:  numOrNull('inp-kcal'),
+    prot:  numOrNull('inp-prot'),
+    carbs: numOrNull('inp-carbs'),
+    greix: numOrNull('inp-greix')
+  };
 
   if (!dataVal || isNaN(pesVal)) {
     showMsg('Omple la data i el pes', true); return;
   }
 
   const evol = calcEvol(dataVal, pesVal);
-  const entry = { data: dataVal, pes: pesVal, evol, dieta: dietaValue, passos: passosVal };
+  const entry = { data: dataVal, pes: pesVal, evol, dieta: dietaValue, passos: passosVal, ...nutri };
 
   const existing = records.findIndex(r => r.data === dataVal);
   if (existing >= 0) records[existing] = entry;
@@ -705,6 +749,7 @@ async function saveEntry() {
         dieta: dietaValue,
         passos: passosVal || ''
       });
+      Object.entries(nutri).forEach(([k, v]) => { if (v != null) params.append(k, v); });
       const res = await fetch(`${scriptUrl}?${params}`);
       const json = await res.json();
       if (json.ok) {
@@ -854,6 +899,7 @@ function renderHistorial() {
       <span class="day-evol ${evolClass}">${evolStr}</span>
       <span class="day-dieta"><span class="pill ${r.dieta === 'SÍ' ? 'si' : 'no'}">${r.dieta}</span></span>
       <span class="day-passos">${passosStr}</span>
+      ${r.kcal != null ? `<span style="grid-column:1/-1;font-size:12px;color:var(--muted)">${Math.round(r.kcal).toLocaleString('ca')} kcal${r.prot != null ? ` · prot. ${Math.round(r.prot)} g` : ''}${r.carbs != null ? ` · carb. ${Math.round(r.carbs)} g` : ''}${r.greix != null ? ` · greix ${Math.round(r.greix)} g` : ''}</span>` : ''}
     </div>`;
   }).join('');
 }
@@ -986,6 +1032,23 @@ function renderResum() {
       : '—';
     const diesObj = ambPassos.filter(r => r.passos >= 10000).length;
 
+    // Nutrició: mitjana per dia, només dels dies que tenen dades
+    const mig = k => {
+      const v = dies.filter(r => r[k] != null);
+      return v.length ? Math.round(v.reduce((a, r) => a + r[k], 0) / v.length) : null;
+    };
+    const diesNutri = dies.filter(r => r.kcal != null).length;
+    const nutriHtml = diesNutri ? `
+        <div style="border-top:0.5px solid var(--border);margin-top:12px;padding-top:10px">
+          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">Nutrició mitjana/dia <span style="text-transform:none">(${diesNutri} dies amb dades)</span></div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;text-align:center">
+            <div><div style="font-size:15px;font-weight:500">${mig('kcal').toLocaleString('ca')}</div><div style="font-size:11px;color:var(--muted)">kcal</div></div>
+            <div><div style="font-size:15px;font-weight:500">${mig('prot') ?? '—'}</div><div style="font-size:11px;color:var(--muted)">prot. g</div></div>
+            <div><div style="font-size:15px;font-weight:500">${mig('carbs') ?? '—'}</div><div style="font-size:11px;color:var(--muted)">carb. g</div></div>
+            <div><div style="font-size:15px;font-weight:500">${mig('greix') ?? '—'}</div><div style="font-size:11px;color:var(--muted)">greix g</div></div>
+          </div>
+        </div>` : '';
+
     return `
       <div class="chart-card" style="margin-bottom:12px">
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
@@ -1018,7 +1081,7 @@ function renderResum() {
             <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:3px">Dies ≥ 10.000 passos</div>
             <div style="font-size:15px;font-weight:500">${diesObj} <span style="font-size:12px;color:var(--muted)">de ${ambPassos.length}</span></div>
           </div>
-        </div>
+        </div>${nutriHtml}
       </div>`;
   }).join('');
 }
@@ -1035,6 +1098,7 @@ async function init() {
   document.getElementById('cfg-script-url').value = DEFAULT_SCRIPT_URL;
 
   await loadData();
+  fillForm(document.getElementById('inp-data').value);
   renderStats();
   buildFilterBar();
   buildChartMonthOptions();
