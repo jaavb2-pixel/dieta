@@ -277,7 +277,7 @@
   }
   .config-section h3 { font-size: 14px; font-weight: 500; margin-bottom: 12px; }
   .config-section p { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-  .config-section input[type="text"], .config-section input[type="url"] {
+  .config-section input[type="text"], .config-section input[type="url"], .config-section input[type="number"] {
     width: 100%;
     background: var(--bg);
     border: 0.5px solid var(--border);
@@ -343,18 +343,18 @@
       </div>
       <div class="form-row">
         <div class="form-group">
-          <input type="number" id="inp-kcal" placeholder="Calories (kcal)" min="0" max="10000" step="1">
+          <input type="number" oninput="renderPla()" id="inp-kcal" placeholder="Calories (kcal)" min="0" max="10000" step="1">
         </div>
         <div class="form-group">
-          <input type="number" id="inp-prot" placeholder="Proteïnes (g)" min="0" max="1000" step="1">
+          <input type="number" oninput="renderPla()" id="inp-prot" placeholder="Proteïnes (g)" min="0" max="1000" step="1">
         </div>
       </div>
       <div class="form-row" style="margin-bottom:16px;">
         <div class="form-group">
-          <input type="number" id="inp-carbs" placeholder="Carbohidrats (g)" min="0" max="2000" step="1">
+          <input type="number" oninput="renderPla()" id="inp-carbs" placeholder="Carbohidrats (g)" min="0" max="2000" step="1">
         </div>
         <div class="form-group">
-          <input type="number" id="inp-greix" placeholder="Greixos (g)" min="0" max="1000" step="1">
+          <input type="number" oninput="renderPla()" id="inp-greix" placeholder="Greixos (g)" min="0" max="1000" step="1">
         </div>
       </div>
       <div class="form-group" style="margin-bottom:16px;">
@@ -366,6 +366,13 @@
       </div>
       <button class="save-btn" id="save-btn" onclick="saveEntry()">Desar</button>
       <div class="save-msg" id="save-msg"></div>
+    </div>
+
+    <div class="chart-card" id="pla-card">
+      <div class="chart-header" style="margin-bottom:12px">
+        <h2>Pla vs. dia <span id="pla-date" style="font-weight:400;color:var(--muted);font-size:13px"></span></h2>
+      </div>
+      <div id="pla-table"></div>
     </div>
   </div>
 
@@ -434,6 +441,16 @@
       <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
         <button class="save-btn" style="width:auto;padding:10px 20px" onclick="syncFromSheet()">↓ Sincronitzar ara</button>
         <span id="load-status" style="font-size:13px;color:var(--muted)"></span>
+      </div>
+    </div>
+    <div class="config-section">
+      <h3>Pla nutricional (objectius diaris)</h3>
+      <p>Estimació a partir de les racions del pla de la dietista. Canvia-la si et donen xifres exactes.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+        <div><p style="margin-bottom:4px">Calories (kcal)</p><input type="number" id="pla-kcal" oninput="savePlaConfig()"></div>
+        <div><p style="margin-bottom:4px">Proteïnes (g)</p><input type="number" id="pla-prot" oninput="savePlaConfig()"></div>
+        <div><p style="margin-bottom:4px">Carbohidrats (g)</p><input type="number" id="pla-carbs" oninput="savePlaConfig()"></div>
+        <div><p style="margin-bottom:4px">Greixos (g)</p><input type="number" id="pla-greix" oninput="savePlaConfig()"></div>
       </div>
     </div>
     <div class="config-section">
@@ -696,6 +713,72 @@ function numOrNull(id) {
   return isNaN(v) ? null : v;
 }
 
+// ── PLA NUTRICIONAL ────────────────────────────────────────────────────────
+const PLA_DEFAULT = { kcal: 1800, prot: 150, carbs: 180, greix: 60 };
+
+function getPla() {
+  try {
+    const g = JSON.parse(localStorage.getItem('dieta_pla'));
+    if (g) return { ...PLA_DEFAULT, ...g };
+  } catch (e) {}
+  return { ...PLA_DEFAULT };
+}
+
+function savePlaConfig() {
+  const pla = {};
+  ['kcal', 'prot', 'carbs', 'greix'].forEach(k => {
+    const v = parseFloat(document.getElementById('pla-' + k).value);
+    pla[k] = isNaN(v) ? PLA_DEFAULT[k] : v;
+  });
+  try { localStorage.setItem('dieta_pla', JSON.stringify(pla)); } catch (e) {}
+  renderPla();
+}
+
+function renderPla() {
+  const box = document.getElementById('pla-table');
+  if (!box) return;
+  const pla = getPla();
+  const dataVal = document.getElementById('inp-data').value;
+  document.getElementById('pla-date').textContent = dataVal ? '· ' + formatDate(dataVal) : '';
+
+  // over:'bad' → per damunt en roig i per sota en verd; null → neutre
+  const files = [
+    { k: 'kcal',  nom: 'Calories',     unit: 'kcal', id: 'inp-kcal',  over: 'bad' },
+    { k: 'prot',  nom: 'Proteïnes',    unit: 'g',    id: 'inp-prot',  over: null  },
+    { k: 'carbs', nom: 'Carbohidrats', unit: 'g',    id: 'inp-carbs', over: 'bad' },
+    { k: 'greix', nom: 'Greixos',      unit: 'g',    id: 'inp-greix', over: 'bad' }
+  ];
+  const fmt = n => Math.round(n).toLocaleString('ca');
+  const cap = 'font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px';
+  const graella = 'display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:8px;align-items:baseline';
+
+  let html = `<div style="${graella};padding-bottom:8px;border-bottom:0.5px solid var(--border)">
+      <span></span><span style="${cap};text-align:right">Pla</span>
+      <span style="${cap};text-align:right">Dia</span><span style="${cap};text-align:right">Diferència</span></div>`;
+  let algunaDada = false;
+  files.forEach(f => {
+    const dia = numOrNull(f.id);
+    let dif = '—', color = 'var(--muted)', diaTxt = '—';
+    if (dia != null) {
+      algunaDada = true;
+      diaTxt = fmt(dia);
+      const d = Math.round(dia - pla[f.k]);
+      dif = (d > 0 ? '+' : '') + d.toLocaleString('ca');
+      if (f.over === 'bad' && d > 0) color = 'var(--red)';
+      else if (f.over === 'bad' && d < 0) color = 'var(--green)';
+    }
+    html += `<div style="${graella};padding:10px 0;border-bottom:0.5px solid var(--border)">
+      <span style="font-size:14px">${f.nom}</span>
+      <span style="text-align:right;font-size:14px;color:var(--muted)">${fmt(pla[f.k])}</span>
+      <span style="text-align:right;font-size:14px;font-weight:500">${diaTxt}</span>
+      <span style="text-align:right;font-size:14px;font-weight:500;color:${color}">${dif}</span></div>`;
+  });
+  html += `<p style="font-size:12px;color:var(--muted);margin-top:10px">${algunaDada
+    ? 'Diferència = dia − pla. Positiu: per damunt del pla; negatiu: per sota.'
+    : 'Apunta la nutrició del dia per veure la diferència amb el pla.'}</p>`;
+  box.innerHTML = html;
+}
+
 // Omple el formulari amb el registre d'una data (si n'hi ha), o el buida
 function fillForm(dataVal) {
   const r = records.find(x => x.data === dataVal);
@@ -707,6 +790,7 @@ function fillForm(dataVal) {
   set('inp-carbs', r ? r.carbs : null);
   set('inp-greix', r ? r.greix : null);
   setDieta(r && r.dieta ? r.dieta : 'SÍ');
+  renderPla();
 }
 
 // ── DESAR ──────────────────────────────────────────────────────────────────
@@ -1097,6 +1181,8 @@ async function init() {
   localStorage.setItem('dieta_script_url', DEFAULT_SCRIPT_URL);
   document.getElementById('cfg-script-url').value = DEFAULT_SCRIPT_URL;
 
+  const pla = getPla();
+  ['kcal', 'prot', 'carbs', 'greix'].forEach(k => { document.getElementById('pla-' + k).value = pla[k]; });
   await loadData();
   fillForm(document.getElementById('inp-data').value);
   renderStats();
